@@ -15,6 +15,7 @@ data_mode = st.sidebar.radio("选择数据加载方式", ["本地默认数据", 
 uploaded_files = None
 if data_mode == "导入外部数据 (CSV)":
     uploaded_files = st.sidebar.file_uploader("批量拖入自动识别 (不限文件名)", type=["csv"], accept_multiple_files=True)
+    st.sidebar.info("提示：系统会自动根据表头识别主表、Events表和Turn表。")
 
 st.sidebar.markdown("---")
 st.sidebar.header("异常检测与划分参数")
@@ -61,7 +62,7 @@ else:
             st.write("**左右脚时间对称性指数 (SI)** (>10% 通常提示异常)")
             st.bar_chart(data["trial"][['对称性指数(%)']].dropna().head(50))
         else:
-            st.info("当前数据集未提供左右脚分离的指标，无法计算对称性。")
+            st.info("当前数据集格式未提供横向左右分离指标，无法计算对称性。")
         
         if target:
             fig_hist = px.histogram(data["trial"], x=target, color="是否异常", nbins=50, title="步态指标分布直方图")
@@ -70,8 +71,25 @@ else:
     # Tab 3
     with tab3:
         st.subheader("转身过程与特殊片段分析")
-        st.warning("当前数据缺乏转身(Turn)相关特征。")
-        st.info("提示：进阶要求中，接入腰部L5传感器后，此处将展示躯干角速度在转身时的突变特征。")
+        # 优先检查独立上传的 turn 表
+        if not data["turn"].empty:
+            st.success("成功加载转身 (Turn) 专项数据！")
+            # 找一下数据里带的时间或指标列
+            turn_cols = data["turn"].columns.tolist()
+            st.write(f"检测到特征列：{turn_cols}")
+            
+            # 尝试画图
+            target_turn_col = next((c for c in turn_cols if 'time' in c.lower() or 'dur' in c.lower()), turn_cols[-1])
+            st.line_chart(data["turn"][target_turn_col])
+            st.dataframe(data["turn"].head(50))
+        # 其次检查主表里有没有 turn 列
+        elif any('turn' in c.lower() for c in data["trial"].columns):
+            turn_cols = [c for c in data["trial"].columns if 'turn' in c.lower()]
+            st.success("在主表中检测到转身特征！")
+            st.line_chart(data["trial"][turn_cols[0]])
+        else:
+            st.warning("当前加载的数据缺乏转身(Turn)相关特征。")
+            st.info("提示：请确保上传了包含 'turn' 字样的 CSV 文件，或切换左侧为默认数据查看系统预留接口。")
 
     # Tab 4
     with tab4:
