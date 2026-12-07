@@ -1,7 +1,8 @@
 import pandas as pd
 import numpy as np
 
-def get_dashboard_data(mad_threshold=2.5, test_split=0.2, 
+
+def get_dashboard_data(mad_threshold=2.5, test_split=0.2,
                        file_trial=None, file_events=None, file_raw=None, file_compare=None):
     try:
         # ================= 1. 数据加载模块 =================
@@ -20,9 +21,9 @@ def get_dashboard_data(mad_threshold=2.5, test_split=0.2,
                 df_raw = pd.read_csv("subject_metrics.csv")
             except:
                 df_raw = pd.DataFrame()
-            df_compare = pd.DataFrame() 
+            df_compare = pd.DataFrame()
 
-        # 清理列名空格
+            # 清理列名空格
         df_trial.columns = df_trial.columns.str.strip()
 
         # ================= 2. 智能补全 subject_id =================
@@ -35,34 +36,34 @@ def get_dashboard_data(mad_threshold=2.5, test_split=0.2,
         # ================= 3. 步态参数与异常检测 =================
         step_time_cols = [col for col in df_trial.columns if 'step' in col.lower() and 'time' in col.lower()]
         target_col = step_time_cols[0] if step_time_cols else None
-        
+
         if target_col:
             # 彻底更改变量名，避免任何作用域冲突
             valid_steps = df_trial[target_col].copy()
             median_fill = valid_steps.median() if not valid_steps.dropna().empty else 0
             valid_steps = valid_steps.fillna(median_fill)
-            
+
             median_val = np.median(valid_steps)
             mad_val = np.median(np.abs(valid_steps - median_val))
             threshold = mad_threshold * mad_val if mad_val > 0 else 0.1
-            
+
             df_trial['是否异常'] = np.abs(valid_steps - median_val) > threshold
-            
+
             # 进阶：左右对称性计算
             left_cols = [c for c in df_trial.columns if 'left' in c.lower() and 'time' in c.lower()]
             right_cols = [c for c in df_trial.columns if 'right' in c.lower() and 'time' in c.lower()]
             if left_cols and right_cols:
-                df_trial['对称性指数(%)'] = (np.abs(df_trial[left_cols[0]] - df_trial[right_cols[0]]) / 
-                                           (0.5 * (df_trial[left_cols[0]] + df_trial[right_cols[0]]))) * 100
+                df_trial['对称性指数(%)'] = (np.abs(df_trial[left_cols[0]] - df_trial[right_cols[0]]) /
+                                             (0.5 * (df_trial[left_cols[0]] + df_trial[right_cols[0]]))) * 100
         else:
             df_trial['是否异常'] = False
 
         # ================= 4. 按受试者划分测试集 =================
         unique_subjects = df_trial['subject_id'].unique()
         num_test = max(1, int(len(unique_subjects) * test_split)) if len(unique_subjects) > 1 else 1
-        np.random.seed(42) 
+        np.random.seed(42)
         test_subjects = np.random.choice(unique_subjects, size=num_test, replace=False)
-        
+
         return {
             "status": "success",
             "events": df_events,
