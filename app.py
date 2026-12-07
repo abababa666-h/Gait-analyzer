@@ -31,7 +31,7 @@ split_slider = st.sidebar.slider("按受试者划分测试集比例", 0.1, 0.5, 
 # ================= 3. 获取数据 =================
 if data_mode == "导入外部数据 (CSV)" and file_trial is None:
     st.warning("⚠️ 请先在左侧上传“1. Trial 步态指标表 (CSV)”以启动分析。")
-    st.stop() # 如果没有上传核心文件，直接卡住页面，不往下运行
+    st.stop() 
 
 data = get_dashboard_data(mad_threshold=mad_slider, test_split=split_slider,
                           file_trial=file_trial, file_events=file_events, 
