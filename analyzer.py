@@ -3,36 +3,51 @@ import numpy as np
 
 def get_dashboard_data(mad_threshold=2.5, test_split=0.2, uploaded_files=None):
     try:
-        # 1. 智能识别上传的文件
+        df_trial = None
+        df_turn = pd.DataFrame()
+        df_events = pd.DataFrame()
+
+        # 1. 智能识别上传的所有文件
         if uploaded_files:
-            df_trial = None
             for file in uploaded_files:
                 df_temp = pd.read_csv(file, nrows=5)
-                cols = [str(c).lower() for c in df_temp.columns]
+                cols = [str(c).lower().strip() for c in df_temp.columns]
                 file.seek(0)
-                # 只要列名里有 step 或 cadence，就认定为 trial 数据
-                if any('step' in c for c in cols) or any('cadence' in c for c in cols):
+                
+                # 识别是否包含 turn 特征
+                if any('turn' in c for c in cols):
+                    df_turn = pd.read_csv(file)
+                # 识别主表：包含 step 或 cadence
+                elif any('step' in c for c in cols) or any('cadence' in c for c in cols):
                     df_trial = pd.read_csv(file)
-                    break
+                else:
+                    df_events = pd.read_csv(file) # 其他作为 event 数据
             
             if df_trial is None:
-                return {"status": "error", "message": "上传的文件中未找到包含 'step' 或 'cadence' 的指标表。"}
+                return {"status": "error", "message": "未能识别出包含 'step' 或 'cadence' 的主数据表。"}
         else:
-            # 默认读取本地仓库文件
+            # 本地默认读取
             df_trial = pd.read_csv("trial_metrics.csv")
-            df_events = pd.read_csv("gait_events.csv") if 'gait_events.csv' else pd.DataFrame()
+            try:
+                df_events = pd.read_csv("gait_events.csv")
+            except:
+                pass
+            try:
+                df_turn = pd.read_csv("turn_metrics.csv") # 如果你本地有这个文件
+            except:
+                pass
 
-        # 2. 清理列名空格
+        # 清理列名空格
         df_trial.columns = df_trial.columns.str.strip()
 
-        # 3. 智能补全 subject_id
+        # ================= 2. 智能补全 subject_id =================
         sub_cols = [c for c in df_trial.columns if 'subject' in c.lower() or 'id' in c.lower()]
         if sub_cols:
             df_trial = df_trial.rename(columns={sub_cols[0]: 'subject_id'})
         else:
             df_trial['subject_id'] = 'Subject_01'
 
-        # 4. 寻找步时列并计算异常
+        # ================= 3. 异常检测 =================
         step_time_cols = [col for col in df_trial.columns if 'step' in col.lower() and 'time' in col.lower()]
         target_col = step_time_cols[0] if step_time_cols else None
         
@@ -47,11 +62,8 @@ def get_dashboard_data(mad_threshold=2.5, test_split=0.2, uploaded_files=None):
             
             df_trial['是否异常'] = np.abs(valid_steps - median_val) > threshold
             
-            # 寻找左右脚计算对称性 (针对长表数据)
-            if 'foot' in df_trial.columns:
-                # 如果数据是长表（有 foot 列区分 left/right），这里暂不直接横向计算，防止崩坏
-                pass
-            else:
+            # 对称性
+            if 'foot' not in df_trial.columns:
                 left_cols = [c for c in df_trial.columns if 'left' in c.lower() and 'time' in c.lower()]
                 right_cols = [c for c in df_trial.columns if 'right' in c.lower() and 'time' in c.lower()]
                 if left_cols and right_cols:
@@ -60,7 +72,7 @@ def get_dashboard_data(mad_threshold=2.5, test_split=0.2, uploaded_files=None):
         else:
             df_trial['是否异常'] = False
 
-        # 5. 划分训练/测试集
+        # ================= 4. 划分数据集 =================
         unique_subjects = df_trial['subject_id'].unique()
         num_test = max(1, int(len(unique_subjects) * test_split)) if len(unique_subjects) > 1 else 1
         np.random.seed(42) 
@@ -69,6 +81,7 @@ def get_dashboard_data(mad_threshold=2.5, test_split=0.2, uploaded_files=None):
         return {
             "status": "success",
             "trial": df_trial,
+            "turn": df_turn, # 把独立找到的 turn 表传回去
             "target_col": target_col,
             "test_subjects": list(test_subjects)
         }
