@@ -47,7 +47,36 @@ def get_dashboard_data(mad_threshold=2.5, test_split=0.2, uploaded_files=None):
         else:
             df_trial['subject_id'] = 'Subject_01'
 
-        # ================= 3. 异常检测 =================
+        # ================= 3. 左右脚对称性（输入为每脚一行的长表） =================
+        bilateral = pd.DataFrame()
+        required = {"subject_id", "trial_id", "foot", "stride_time_mean_s"}
+        if required.issubset(df_trial.columns):
+            side_rows = df_trial[["subject_id", "trial_id", "foot", "stride_time_mean_s"]].copy()
+            side_rows["foot"] = side_rows["foot"].astype(str).str.strip().str.lower()
+            side_rows["stride_time_mean_s"] = pd.to_numeric(side_rows["stride_time_mean_s"], errors="coerce")
+            side_rows = side_rows[side_rows["foot"].isin(["left", "right"])]
+            bilateral = side_rows.pivot_table(
+                index=["subject_id", "trial_id"], columns="foot",
+                values="stride_time_mean_s", aggfunc="mean"
+            ).reset_index()
+            if {"left", "right"}.issubset(bilateral.columns):
+                denom = (bilateral["left"] + bilateral["right"]) / 2
+                bilateral["对称性指数(%)"] = (
+                    100 * (bilateral["left"] - bilateral["right"]).abs() / denom.where(denom != 0)
+                )
+                bilateral = bilateral.rename(columns={
+                    "left": "左脚跨步时间(s)",
+                    "right": "右脚跨步时间(s)",
+                })
+                # Merge the trial-level index back to both foot detail rows for export/filtering.
+                df_trial = df_trial.merge(
+                    bilateral[["subject_id", "trial_id", "对称性指数(%)"]],
+                    on=["subject_id", "trial_id"], how="left"
+                )
+            else:
+                bilateral = pd.DataFrame()
+
+        # ================= 4. 异常检测 =================
         step_time_cols = [col for col in df_trial.columns if 'step' in col.lower() and 'time' in col.lower()]
         target_col = step_time_cols[0] if step_time_cols else None
         
@@ -62,13 +91,6 @@ def get_dashboard_data(mad_threshold=2.5, test_split=0.2, uploaded_files=None):
             
             df_trial['是否异常'] = np.abs(valid_steps - median_val) > threshold
             
-            # 对称性
-            if 'foot' not in df_trial.columns:
-                left_cols = [c for c in df_trial.columns if 'left' in c.lower() and 'time' in c.lower()]
-                right_cols = [c for c in df_trial.columns if 'right' in c.lower() and 'time' in c.lower()]
-                if left_cols and right_cols:
-                    df_trial['对称性指数(%)'] = (np.abs(df_trial[left_cols[0]] - df_trial[right_cols[0]]) / 
-                                               (0.5 * (df_trial[left_cols[0]] + df_trial[right_cols[0]]))) * 100
         else:
             df_trial['是否异常'] = False
 
@@ -81,6 +103,7 @@ def get_dashboard_data(mad_threshold=2.5, test_split=0.2, uploaded_files=None):
         return {
             "status": "success",
             "trial": df_trial,
+            "bilateral": bilateral,
             "turn": df_turn, # 把独立找到的 turn 表传回去
             "target_col": target_col,
             "test_subjects": list(test_subjects)
