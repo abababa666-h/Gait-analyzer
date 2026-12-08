@@ -58,11 +58,19 @@ else:
     # Tab 2
     with tab2:
         st.subheader("左右协调性与特征分布")
-        if '对称性指数(%)' in data["trial"].columns:
-            st.write("**左右脚时间对称性指数 (SI)** (>10% 通常提示异常)")
-            st.bar_chart(data["trial"][['对称性指数(%)']].dropna().head(50))
+        bilateral = data.get("bilateral", None)
+        if bilateral is not None and not bilateral.empty and "对称性指数(%)" in bilateral.columns:
+            valid_si = bilateral["对称性指数(%)"].dropna()
+            m1, m2, m3 = st.columns(3)
+            m1.metric("可配对 Trial 数", f"{len(valid_si):,}")
+            m2.metric("平均对称性指数", f"{valid_si.mean():.2f}%")
+            m3.metric("中位对称性指数", f"{valid_si.median():.2f}%")
+            st.caption("SI = 100 × |左脚跨步时间 − 右脚跨步时间| ÷ 两侧跨步时间均值。越接近 0%，两侧跨步时间越接近。该指标为描述性比较，不单独作为异常或诊断标准。")
+            fig_si = px.histogram(bilateral, x="对称性指数(%)", nbins=40, title="左右脚跨步时间对称性指数分布")
+            st.plotly_chart(fig_si, use_container_width=True)
+            st.dataframe(bilateral, use_container_width=True, hide_index=True)
         else:
-            st.info("当前数据集格式未提供横向左右分离指标，无法计算对称性。")
+            st.info("当前没有可配对的 left/right 跨步时间记录。请确认 trial_metrics.csv 包含 subject_id、trial_id、foot、stride_time_mean_s 四列。")
         
         if target:
             fig_hist = px.histogram(data["trial"], x=target, color="是否异常", nbins=50, title="步态指标分布直方图")
